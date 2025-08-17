@@ -1,11 +1,17 @@
 import os
+import json
 import google.generativeai as genai
-from tools import file_system, dependency_management, web_interaction, image_generation
+from tools import file_system, dependency_management, web_interaction, image_generation, debug
 
 def load_system_prompt():
     """Loads the system prompt from the system_prompt.txt file."""
     with open("system_prompt.txt", "r") as f:
         return f.read()
+
+def load_tools():
+    """Loads the tool definitions from the tools.json file."""
+    with open("tools.json", "r") as f:
+        return json.load(f)
 
 def main():
     """The main function for the agent."""
@@ -26,48 +32,37 @@ def main():
         {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_MEDIUM_AND_ABOVE"},
     ]
 
+    tools = load_tools()
+
     model = genai.GenerativeModel(
         model_name="gemini-1.5-flash",
         generation_config=generation_config,
         safety_settings=safety_settings,
         system_instruction=load_system_prompt(),
+        tools=tools,
     )
-
-    # Tool configuration
-    tools = [
-        file_system.search_files,
-        file_system.write_file,
-        file_system.line_replace,
-        file_system.view_file,
-        file_system.rename_file,
-        file_system.delete_file,
-        dependency_management.add_dependency,
-        dependency_management.remove_dependency,
-        web_interaction.download_to_repo,
-        web_interaction.fetch_website,
-        web_interaction.web_search,
-        image_generation.generate_image,
-        image_generation.edit_image,
-    ]
 
     chat = model.start_chat()
 
     print("Lovable Agent Clone: Initialized. How can I help you today?")
 
     tool_functions = {
-        "search_files": file_system.search_files,
-        "write_file": file_system.write_file,
-        "line_replace": file_system.line_replace,
-        "view_file": file_system.view_file,
-        "rename_file": file_system.rename_file,
-        "delete_file": file_system.delete_file,
-        "add_dependency": dependency_management.add_dependency,
-        "remove_dependency": dependency_management.remove_dependency,
-        "download_to_repo": web_interaction.download_to_repo,
-        "fetch_website": web_interaction.fetch_website,
-        "web_search": web_interaction.web_search,
+        "lov-add-dependency": dependency_management.add_dependency,
+        "lov-search-files": file_system.search_files,
+        "lov-write": file_system.write_file,
+        "lov-line-replace": file_system.line_replace,
+        "lov-download-to-repo": web_interaction.download_to_repo,
+        "lov-fetch-website": web_interaction.fetch_website,
+        "lov-view": file_system.view_file,
+        "lov-read-console-logs": debug.read_console_logs,
+        "lov-read-network-requests": debug.read_network_requests,
+        "lov-remove-dependency": dependency_management.remove_dependency,
+        "lov-rename": file_system.rename_file,
+        "lov-delete": file_system.delete_file,
         "generate_image": image_generation.generate_image,
         "edit_image": image_generation.edit_image,
+        "web_search": web_interaction.web_search,
+        # "read_project_analytics" is not implemented
     }
 
     while True:
@@ -75,9 +70,9 @@ def main():
         if user_input.lower() in ["exit", "quit"]:
             break
 
-        response = chat.send_message(user_input, tools=tools)
+        result = chat.send_message(user_input)
 
-        for content in response:
+        for content in result:
             for part in content.parts:
                 if part.function_call:
                     function_call = part.function_call
@@ -88,7 +83,7 @@ def main():
                         function_to_call = tool_functions[function_name]
                         try:
                             function_response = function_to_call(**function_args)
-                            response = chat.send_message(
+                            chat.send_message(
                                 [
                                     genai.types.Content(
                                         parts=[
@@ -104,7 +99,7 @@ def main():
                             )
                         except Exception as e:
                             print(f"Error calling function {function_name}: {e}")
-                            response = chat.send_message(
+                            chat.send_message(
                                 [
                                     genai.types.Content(
                                         parts=[
@@ -123,4 +118,11 @@ def main():
 
 
 if __name__ == "__main__":
+    # Note: To run this, you need to be in the `lovable-clone` directory
+    # and have your GEMINI_API_KEY environment variable set.
+    # Also, the agent will try to run npm commands, so you need node installed.
+    # Example:
+    # cd lovable-clone
+    # export GEMINI_API_KEY="YOUR_API_KEY"
+    # python -m src.agent
     main()
